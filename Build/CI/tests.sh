@@ -13,6 +13,11 @@ dotnet build ./NBitcoin.Tests/NBitcoin.Tests.csproj \
              -c Release \
              -f $Framework
 
+# Fork-only isolated classic daemon lab; run once in the Linux native build.
+if [[ "$(uname -s)" == Linux && "$BUILD_ARGS" == "/p:AdditionalDefineConstants=SECP256K1_VERIFY" ]]; then
+    bash ./Build/CI/tri-daemon-smoke.sh
+fi
+
 dotnet test ./NBitcoin.Tests/NBitcoin.Tests.csproj \
             --no-build -v n -c Release \
             -f $Framework  \
