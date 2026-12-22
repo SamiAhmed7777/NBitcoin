@@ -1,0 +1,11 @@
+# MAZA verification — upstream PR #1400
+
+This is the fork-only verification branch, not the upstream PR branch. Source head under test: `164ad92de06380911e802916d61ee989a0ede5a6`.
+
+- Baseline `57188ae0d7ee4d2ea02a0f9ea254c3064023f46c`: [all-target build and independent network fixtures](https://github.com/SamiAhmed7777/NBitcoin/actions/runs/51044494593/job/157600707217) built net10.0, net472, netstandard2.0, netstandard2.1 with zero warnings/errors. Three expected protocol-max checks failed, because 70002 is the native minimum, not the maximum 70015. The remaining 25 independent assertions passed.
+- Corrected source: [exact-head fixture log](https://github.com/SamiAhmed7777/NBitcoin/actions/runs/51045184150/job/157603042722) built all four library targets with zero warnings/errors, all 28 independent assertions passed; built-in `MazaCoinTests` 2 passed, 0 failed, 0 skipped. One nonblocking xUnit2031 warning (use predicate overload of Assert.Single).
+- The baseline full Linux upstream-category tests (net10.0 and netstandard2.0 override) succeeded. The [corrected full matrix](https://github.com/SamiAhmed7777/NBitcoin/actions/runs/51045184150) is still outstanding as of Dec 22; verify exact job logs, including Windows and macOS, before claiming full acceptance.
+- Native reference source: Maza Core `03e8f72746757b603d9855d3130cbffcd5100430` (`src/chainparams.cpp`, `src/chainparamsbase.cpp`, `src/version.h`). Independent Python reconstruction matched all three serialized genesis blocks and expected hashes. Native regtest's stale Merkle assert is inconsistent with constructor and expected block hash. Public synthetic payloads 00..13 and 00..1f were independently Base58Check/Bech32 encoded and compared against NBitcoin scripts. Not Hive/MinotaurX consensus or native daemon lifecycle certification.
+- Upstream PR: https://github.com/MetacoSA/NBitcoin/pull/1400. Attempted updating PR description and one evidence-backed comment; GitHub returned 403 Resource not accessible by integration for the comment. No repeated posting, no permission changes. Upstream CI requires maintainers' approval; when access is available, share these logs and request acceptance once the remaining matrix passes.
+
+No production wallet, credentials, funds, signing or broadcast. AI-assisted tests and correction.
