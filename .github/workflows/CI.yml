@@ -7,7 +7,7 @@ permissions:
   contents: read
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: "true"
-  PR_SHA: 57188ae0d7ee4d2ea02a0f9ea254c3064023f46c
+  PR_SHA: 164ad92de06380911e802916d61ee989a0ede5a6
 jobs:
   upstream-suite:
     strategy:
@@ -31,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 57188ae0d7ee4d2ea02a0f9ea254c3064023f46c
+          ref: 164ad92de06380911e802916d61ee989a0ede5a6
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
@@ -58,7 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 57188ae0d7ee4d2ea02a0f9ea254c3064023f46c
+          ref: 164ad92de06380911e802916d61ee989a0ede5a6
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
@@ -120,3 +120,4 @@ jobs:
           Environment.ExitCode = failures == 0 ? 0 : 1;
           CS
           dotnet run --project "$dir" -c Release
+          dotnet test NBitcoin.Tests/NBitcoin.Tests.csproj -c Release -f net10.0 --filter FullyQualifiedName~MazaCoinTests
