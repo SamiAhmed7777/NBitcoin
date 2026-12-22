@@ -1,52 +1,122 @@
-name: CI
-
-on: [push, pull_request, workflow_dispatch]
-
+name: MAZA NBitcoin exact-head verification
+on:
+  push:
+    branches: [ci/maza-nbitcoin-1400]
+  workflow_dispatch:
+permissions:
+  contents: read
 env:
-  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  PR_SHA: 57188ae0d7ee4d2ea02a0f9ea254c3064023f46c
 jobs:
-  net100:
-    name: '10.0'
+  upstream-suite:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            framework: net10.0
+            build_args: /p:AdditionalDefineConstants=SECP256K1_VERIFY
+          - os: ubuntu-latest
+            framework: net10.0
+            build_args: /p:TargetFrameworkOverride=netstandard2.0
+          - os: macos-latest
+            framework: net10.0
+            build_args: ""
+          - os: windows-latest
+            framework: net472
+            build_args: ""
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 57188ae0d7ee4d2ea02a0f9ea254c3064023f46c
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Verify exact PR head
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$PR_SHA"
+          git log -1 --oneline
+          dotnet --info
+      - name: Run upstream CI test categories (Unix)
+        if: runner.os != 'Windows'
+        env:
+          Framework: ${{ matrix.framework }}
+          BUILD_ARGS: ${{ matrix.build_args }}
+        run: bash ./Build/CI/tests.sh
+      - name: Run upstream CI test categories (.NET Framework)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: dotnet test -c Release -v n ./NBitcoin.Tests/NBitcoin.Tests.csproj --filter "RestClient=RestClient|RPCClient=RPCClient|Protocol=Protocol|Core=Core|UnitTest=UnitTest|Altcoins=Altcoins|PropertyTest=PropertyTest" -p:ParallelizeTestCollections=false -f net472
+  native-parameter-fixtures:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: ./Build/CI/install-env.sh
-        env:
-          DOTNET_INSTALL_DIR: /usr/share/dotnet
-          ADDITIONAL_RUNTIME: 10.0.11
-      - run: ./Build/CI/tests.sh
-        env:
-          BUILD_ARGS: /p:AdditionalDefineConstants=SECP256K1_VERIFY
-          Framework: net10.0
-  dotnetcore100standard20:
-    name: '10.0 with netstandard2.0'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: ./Build/CI/install-env.sh
-        env:
-          DOTNET_INSTALL_DIR: /usr/share/dotnet
-          ADDITIONAL_RUNTIME: 10.0.11
-      - run: ./Build/CI/tests.sh
-        env:
-          BUILD_ARGS: /p:TargetFrameworkOverride=netstandard2.0
-          Framework: net10.0
-  dotnetcore100macos:
-    name: '10.0 on Mac-OS'
-    runs-on: macOS-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: ./Build/CI/install-env.sh
-        env:
-          ADDITIONAL_RUNTIME: 10.0.11
-      - run: ./Build/CI/tests.sh
-        env:
-          Framework: net10.0
-  dotnetcore100winfx:
-    name: '10.0 on Windows NetFramework472'
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: dotnet clean -c Release ./NBitcoin.Tests/NBitcoin.Tests.csproj && dotnet nuget locals all --clear
-      - run: dotnet test -c Release -v n ./NBitcoin.Tests/NBitcoin.Tests.csproj --filter "RestClient=RestClient|RPCClient=RPCClient|Protocol=Protocol|Core=Core|UnitTest=UnitTest|Altcoins=Altcoins|PropertyTest=PropertyTest" -p:ParallelizeTestCollections=false -f net472
+        with:
+          ref: 57188ae0d7ee4d2ea02a0f9ea254c3064023f46c
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build all library targets and run independent synthetic fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PR_SHA"
+          git log -1 --oneline
+          dotnet build NBitcoin.Altcoins/NBitcoin.Altcoins.csproj -c Release
+          dir="$(mktemp -d)"
+          dotnet new console -o "$dir" --framework net10.0
+          dotnet add "$dir" reference "$GITHUB_WORKSPACE/NBitcoin.Altcoins/NBitcoin.Altcoins.csproj"
+          # Genesis hashes and network parameters from Maza Core 03e8f72746757b603d9855d3130cbffcd5100430:
+          # src/chainparams.cpp, src/chainparamsbase.cpp, src/version.h.
+          # Genesis bytes independently reconstructed from timestamp, pubkey and header inputs.
+          # Regtest's stale native merkle assertion disagrees with its own constructor and hash.
+          # Address strings independently encoded from public payloads 00..13 and 00..1f.
+          # No seeded wallet, private keys, peer connections or funds in these fixtures.
+          cat > "$dir/Program.cs" <<'CS'
+          using System;
+          using System.Linq;
+          using NBitcoin;
+          using NBitcoin.Altcoins;
+          using NBitcoin.DataEncoders;
+          
+          var networks = new[] { MazaCoin.Instance.Mainnet, MazaCoin.Instance.Testnet, MazaCoin.Instance.Regtest };
+          var hashes = new[] { "00000c7c73d8ce604178dae13f0fc6ec0be3275614366d44b1b4b5c6e238c60c", "000003ae7f631de18a457fa4fa078e6fa8aff38e258458f8189810de5d62cede", "57939ce0a96bf42965fee5956528a456d0edfb879b8bd699bcbb4786d27b979d" };
+          var addresses = new[] {
+            new[] { "M7uBSTV2qNDHDe2tHfNMqhFkZucgRMpJQk", "4d3T51GDiyDMgsKLHTiHxZ6VmE41H6tz7M", "maza1qqqqsyqcyq5rqwzqfpg9scrgwpugpzysnmv74zq", "maza1qqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0skwfpv4" },
+            new[] { "cQk6raoypDpaJ7LBDc2UGTbeV5QXRpZqCg", "2JeYRKScnpGAC5TGqfZLLkzpKRXArX5wuFE", "tmaza1qqqqsyqcyq5rqwzqfpg9scrgwpugpzysnrhv2g6", "tmaza1qqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sf0azt7" },
+            new[] { "yLKU4EJxjbv8peagVRM3UykZDJoaUUrXSn", "8eRUv6F6pmr7sCiCXf3UoopN4GdSSt6SgR", "rmaza1qqqqsyqcyq5rqwzqfpg9scrgwpugpzysna2qfyj", "rmaza1qqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sgrgsma" }
+          };
+          var scripts = new[] { "76a914000102030405060708090a0b0c0d0e0f1011121388ac", "a914000102030405060708090a0b0c0d0e0f1011121387", "0014000102030405060708090a0b0c0d0e0f10111213", "0020000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" };
+          var magic = new uint[] { 0xdf03b5f8, 0x01a9fe05, 0x5aa50ffa };
+          var ports = new[] { 12835, 11835, 11444 };
+          var rpc = new[] { 12832, 11832, 19443 };
+          var halving = new[] { 950000, 950000, 150 };
+          var failures = 0;
+          void Check(bool pass, string name) {
+              Console.WriteLine($"{(pass ? "PASS" : "FAIL")} {name}");
+              if (!pass) failures++;
+          }
+          Check(AltNetworkSets.GetAll().Count(n => n.CryptoCode == "MAZA") == 1, "registered once");
+          for (int i = 0; i < networks.Length; i++) {
+              var n = networks[i];
+              var block = n.GetGenesis();
+              Check(block.GetHash().ToString() == hashes[i], n.Name + " genesis hash");
+              Check(block.Header.HashMerkleRoot.ToString() == "62d496378e5834989dd9594cfc168dbb76f84a39bbda18286cddc7d1d1589f4f" && block.GetMerkleRoot().Hash == block.Header.HashMerkleRoot, n.Name + " genesis merkle");
+              Check(n.Magic == magic[i] && n.DefaultPort == ports[i] && n.RPCPort == rpc[i], n.Name + " magic and ports");
+              Check(n.Consensus.SubsidyHalvingInterval == halving[i] && n.Consensus.SupportSegwit && !n.Consensus.SupportTaproot, n.Name + " consensus metadata");
+              Check(n.MaxP2PVersion == 70015, n.Name + " max version (native PROTOCOL_VERSION 70015 vs MIN_PEER_PROTO_VERSION 70002)");
+              for (int j = 0; j < addresses[i].Length; j++) {
+                var a = BitcoinAddress.Create(addresses[i][j], n);
+                Check(Encoders.Hex.EncodeData(a.ScriptPubKey.ToBytes()) == scripts[j], n.Name + " synthetic address script " + j);
+              }
+          }
+          Environment.ExitCode = failures == 0 ? 0 : 1;
+          CS
+          dotnet run --project "$dir" -c Release
